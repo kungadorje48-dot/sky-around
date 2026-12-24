@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>Right Ascension Around You</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#05070f;color:#f2e6c4;overflow:hidden;overscroll-behavior:none;font-family:Georgia,"Times New Roman",serif;user-select:none;-webkit-user-select:none}
+#cam,#cv{position:fixed;inset:0;width:100%;height:100%}
+#cam{object-fit:cover;opacity:.75}
+#cv{touch-action:none}
+#info{position:fixed;left:0;right:0;bottom:0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));background:rgba(4,6,14,.86);border-top:1px solid #d9b24a;text-align:center;pointer-events:none}
+#dir{font-size:19px;color:#fff;margin-bottom:6px}
+#name{font-size:40px;line-height:1.1;color:#f0c75a}
+#live{font-size:33px;color:#fff;margin:6px 0 10px;font-variant-numeric:tabular-nums}
+#live span{white-space:nowrap}#live i{font-style:normal;color:#d9b24a;margin:0 10px}
+.r{font-size:19px;line-height:1.5}
+#re{position:fixed;top:calc(12px + env(safe-area-inset-top));right:12px;font:17px Georgia,serif;color:#f0c75a;background:rgba(4,6,14,.86);border:1px solid #d9b24a;border-radius:8px;padding:11px 14px}
+#msg{position:fixed;top:calc(12px + env(safe-area-inset-top));left:12px;right:150px;font-size:15px;line-height:1.35;color:#fff;text-shadow:0 0 4px #000,0 0 4px #000;pointer-events:none}
+#st{position:fixed;inset:0;background:#05070f;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:24px;text-align:center;z-index:5}
+#st h1{font-size:30px;font-weight:400;color:#f0c75a}
+#st p{font-size:19px;line-height:1.45;max-width:21em}
+#st select{font:26px Georgia,serif;color:#fff;background:#131a30;border:1px solid #d9b24a;border-radius:8px;padding:10px 12px;margin:0 4px}
+#who{font-size:26px;color:#f0c75a}
+#go{font:26px Georgia,serif;background:#f0c75a;color:#05070f;border:0;border-radius:10px;padding:16px 52px}
+.run #st{display:none}body:not(.run) #info,body:not(.run) #re,body:not(.run) #msg{display:none}
+@media (max-height:500px){#info{padding:8px 16px}#name{font-size:26px}#live{font-size:24px;margin:2px 0}.r{font-size:15px;line-height:1.3}#dir{font-size:15px;margin:0}#st{gap:10px}}
+</style></head><body>
+<video id="cam" autoplay playsinline muted></video>
+<canvas id="cv"></canvas>
+<div id="msg"></div><button id="re">Start over</button>
+<div id="info"><div id="dir"></div><div id="name"></div><div id="live"><span id="ra"></span><i>|</i><span id="dg"></span></div><div class="r" id="r1"></div><div class="r" id="r2"></div></div>
+<div id="st"><h1>Right Ascension Around You</h1>
+<p>What right ascension is due south?</p>
+<div><select id="h" aria-label="Hours"></select><select id="m" aria-label="Minutes"></select></div>
+<div id="who"></div>
+<p>Hold the phone upright, face the way you want to call due south, and tap Start.</p>
+<button id="go">Start</button></div>
+<script>
+// name, right ascension start in minutes, degree start, Sun entry date, days
+const Z=[['Pisces',1409,350,'March 12',38],['Aries',107,25,'April 18',25],['Taurus',204,50,'May 14',37],['Gemini',361,90,'June 21',31],['Cancer',480,120,'July 20',20],['Leo',562,140,'August 10',37],['Virgo',697,175,'September 16',45],['Libra',862,215,'October 31',23],['Scorpius',956,240,'November 23',7],['Ophiuchus',983,245,'November 30',18],['Sagittarius',1064,265,'December 18',32],['Capricornus',1207,300,'January 19',28],['Aquarius',1319,330,'February 16',24]];
+const $=id=>document.getElementById(id),mod=(a,n)=>((a%n)+n)%n,p2=n=>String(n).padStart(2,'0');
+const hm=x=>{x=mod(Math.floor(x+1e-6),1440);return p2(Math.floor(x/60))+'h '+p2(x%60)+'m'};
+// right ascension <-> degrees, locked to the boundary list so both change together
+const K=[[-31,-10],[0,0],...Z.slice(1).map(z=>[z[1],z[2]]),[1409,350],[1440,360],[1547,385]];
+function lerp(v,a,b){for(let k=1;k<K.length;k++)if(v<=K[k][a])return K[k-1][b]+(v-K[k-1][a])/(K[k][a]-K[k-1][a])*(K[k][b]-K[k-1][b])}
+const toDeg=r=>mod(lerp(mod(r,1440),0,1),360),toRa=d=>mod(lerp(mod(d,360),1,0),1440);
+const find=r=>{r=mod(Math.floor(r+1e-6),1440);let k=0;for(let j=1;j<13;j++)if(r>=Z[j][1])k=j;return r>=1409?0:k};
+let ra0=0,turn=0,shown=0,last=null,sensor=false,on=false; // turn: degrees turned toward the east (left)
+for(let k=0;k<24;k++)$('h').add(new Option(p2(k)+'h',k));
+for(let k=0;k<60;k++)$('m').add(new Option(p2(k)+'m',k));
+const pick=()=>{ra0=+$('h').value*60+ +$('m').value;$('who').textContent=Z[find(ra0)][0]};
+$('h').onchange=$('m').onchange=pick;pick();
+function orient(e){
+  if(e.alpha==null||e.beta==null||e.gamma==null)return;
+  const D=Math.PI/180,a=e.alpha*D,b=e.beta*D,g=e.gamma*D;
+  // which way the back camera points
+  const x=-(Math.cos(a)*Math.sin(g)+Math.sin(a)*Math.sin(b)*Math.cos(g)),y=-(Math.sin(a)*Math.sin(g)-Math.cos(a)*Math.sin(b)*Math.cos(g));
+  sensor=true;
+  if(Math.hypot(x,y)<.3)return; // aimed almost straight up or down: hold still
+  const az=Math.atan2(x,y)/D;
+  if(on&&last!=null)turn-=mod(az-last+180,360)-180;
+  last=az;
+}
+let px=null;
+$('cv').onpointerdown=e=>px=e.clientX;
+$('cv').onpointermove=e=>{if(px!=null&&!sensor){turn+=(e.clientX-px)/scale();px=e.clientX}};
+$('cv').onpointerup=$('cv').onpointercancel=()=>px=null;
+const scale=()=>innerWidth/(innerWidth>innerHeight?70:52);
+$('go').onclick=async()=>{
+  try{if(window.DeviceOrientationEvent&&DeviceOrientationEvent.requestPermission)await DeviceOrientationEvent.requestPermission()}catch(_){}
+  removeEventListener('deviceorientation',orient);addEventListener('deviceorientation',orient);
+  turn=shown=0;last=null;on=true;document.body.classList.add('run');$('msg').textContent='';
+  let cam=true;
+  if(!$('cam').srcObject)try{$('cam').srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'},audio:false})}catch(_){cam=false}
+  try{await navigator.wakeLock.request('screen')}catch(_){}
+  setTimeout(()=>{$('msg').textContent=[cam?'':'No camera. It works once this is on your GitHub page and you allow it.',sensor?'':'No motion sensor. Drag sideways to turn.'].filter(Boolean).join(' ')},1200);
+};
+$('re').onclick=()=>{on=false;document.body.classList.remove('run')};
+function dirText(t){
+  const o=Math.round((mod(t+180,360)-180)*4),A=Math.abs(o);
+  const near=[[0,'Due south'],[360,'Due east, south + 6 hours'],[-360,'Due west, south − 6 hours'],[720,'Due north, south + 12 hours'],[-720,'Due north, south + 12 hours']].find(n=>Math.abs(o-n[0])<=8);
+  return near?near[1]:'South '+(o>0?'+ ':'− ')+Math.floor(A/60)+'h '+p2(A%60)+'m, toward the '+(o>0?'east':'west');
+}
+const cv=$('cv'),c=cv.getContext('2d');
+function frame(){
+  requestAnimationFrame(frame);if(!on)return;
+  shown+=(turn-shown)*.25;if(Math.abs(turn-shown)<.02)shown=turn;
+  const W=innerWidth,H=innerHeight,q=devicePixelRatio||1;
+  if(cv.width!==Math.round(W*q)||cv.height!==Math.round(H*q)){cv.width=Math.round(W*q);cv.height=Math.round(H*q)}
+  c.setTransform(q,0,0,q,0,0);c.clearRect(0,0,W,H);
+  const ra=mod(ra0+shown*4,1440),deg=toDeg(ra),k=find(ra),z=Z[k],n=Z[(k+1)%13],s=scale();
+  const bot=H-$('info').offsetHeight,mid=Math.max(110,bot*.56);
+  // east is to the left when you face south, so higher right ascension is to the left
+  const X=r=>W/2-(mod(r-ra+720,1440)-720)/4*s;
+  const text=(t,x,y,f,col)=>{c.font=f+' Georgia,serif';c.textAlign='center';c.lineWidth=5;c.strokeStyle='rgba(0,0,0,.85)';c.lineJoin='round';c.strokeText(t,x,y);c.fillStyle=col;c.fillText(t,x,y)};
+  const ln=(x,a,b,w,col)=>{c.fillStyle='rgba(0,0,0,.5)';c.fillRect(x-w/2-1,a,w+2,b-a);c.fillStyle=col;c.fillRect(x-w/2,a,w,b-a)};
+  c.fillStyle='rgba(4,6,14,.55)';c.fillRect(0,mid-56,W,112);
+  c.fillStyle='#ff5a4a';c.fillRect(W/2-1.5,mid-56,3,112);
+  ln2(mid);
+  function ln2(y){c.fillStyle='#fff';c.fillRect(0,y-1,W,2)}
+  for(let m=0;m<1440;m+=10){const x=X(m);if(x<-60||x>W+60)continue;const h=m%60===0,f=m%30===0;ln(x,mid-(h?26:f?17:9),mid,h?3:1.5,'#fff');if(h)text(m/60+'h',x,mid-33,'bold 22px','#fff')}
+  for(let d=0;d<360;d+=5){const x=X(toRa(d));if(x<-60||x>W+60)continue;const t=d%10===0;ln(x,mid,mid+(t?17:9),1.5,'#f0c75a');if(t)text(d+'°',x,mid+39,'18px','#f0c75a')}
+  Z.forEach((a,j)=>{
+    const x=X(a[1]),b=Z[(j+1)%13],w=mod(b[1]-a[1],1440)/4*s,e=x-w; // spans from x (right edge) to e (left edge)
+    for(const o of [0,1440/4*s,-1440/4*s]){
+      const R=x+o,L=e+o;if(R<-1||L>W+1)continue;
+      if(R>=0&&R<=W)ln(R,66,bot,2.5,'#f0c75a');
+      const vis=[Math.max(L,0),Math.min(R,W)];if(vis[1]-vis[0]<Math.min(w-1,128))continue;
+      text(a[0],Math.min(Math.max((vis[0]+vis[1])/2,56),W-56),w<100?mid-122:mid-88,'24px','#f0c75a');
+    }
+  });
+  $('dir').textContent=dirText(shown);$('name').textContent=z[0];$('ra').textContent=hm(ra);$('dg').textContent=mod(Math.floor(deg+1e-6),360)+'°';
+  $('r1').textContent=hm(z[1])+' to '+hm(n[1])+', '+z[2]+'° to '+n[2]+'°';
+  $('r2').textContent='Sun enters '+z[3]+', stays '+z[4]+' days';
+}
+frame();
+</script></body></html>
